@@ -245,7 +245,7 @@ function updateTimer() {
         liveTimestampElement.style.display = 'none';
     } else {
         if (state.autoStartEnabled) {
-            startStream();
+            startStream(false);
             if (autostartSummary && autostartSummary.parentElement) {
                 autostartSummary.parentElement.open = false;
             }
