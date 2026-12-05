@@ -33,21 +33,25 @@ ptz:
   invert_tilt: false
   invert_zoom: true
 
-  # Game controller button/axis mappings (pygame IDs).
-  # From visca-joystick main.py — matches 8BitDo Ultimate 2C.
+  # Game controller button/axis mappings.
+  # Numbers are XInput indices (used on Windows).
+  # On Linux (pygame/SDL), indices may differ — adjust per controller.
+  # Reference for 8BitDo Ultimate 2C in XInput mode:
+  #   Axes:  LEFT_Y=1, RIGHT_X=2, RIGHT_Y=3, RIGHT_TRIGGER=4, LEFT_TRIGGER=5
+  #   Buttons:  A=0, B=1, LB=12, RB=13, L3=10, R3=11
   controls:
     axes:
       ZOOM: 1        # Left stick Y
-      PAN: 3         # Right stick X
-      TILT: 4        # Right stick Y
-      PAN_LEFT: 2    # Left trigger
-      PAN_RIGHT: 5   # Right trigger
+      PAN: 2         # Right stick X
+      TILT: 3        # Right stick Y
+      PAN_LEFT: 5    # Left trigger
+      PAN_RIGHT: 4   # Right trigger
     buttons:
-      QUICK_ZOOM: 9    # L3 (left stick click)
-      QUICK_PAN: 10    # R3 (right stick click)
-      RESET_POSITION: 1   # B
-      TRANSITION_CUT: 4   # LB
-      TRANSITION_AUTO: 5  # RB
+      QUICK_ZOOM: 10   # L3 (left stick click) — held for faster zoom
+      QUICK_PAN: 11    # R3 (right stick click) — held for faster pan/tilt
+      RESET_POSITION: 1   # B — recall camera preset 0 (home)
+      TRANSITION_CUT: 12  # LB — send cut transition to OSEE
+      TRANSITION_AUTO: 13 # RB — send auto transition to OSEE
     buttons_hold:
       TRACKING_TOGGLE: 0  # A
     hats:
