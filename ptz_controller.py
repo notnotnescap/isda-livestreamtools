@@ -10,6 +10,7 @@ Usage:
 """
 
 import os
+import platform
 import signal
 import socket
 import time
@@ -20,6 +21,12 @@ import traceback
 # Raw Input device enumeration — joysticks won't be detected.
 # SDL's default driver works fine; a hidden window is created via
 # pygame.display.set_mode() during Gamepad initialisation.
+#
+# On Linux, SDL joystick uses evdev directly (no display needed), so
+# the dummy driver is safe and avoids a visible black window.
+if platform.system() == "Linux":
+    os.environ.setdefault("SDL_VIDEO_DRIVER", "dummy")
+    os.environ.setdefault("SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1")
 
 import pygame
 
