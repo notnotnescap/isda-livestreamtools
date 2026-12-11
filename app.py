@@ -229,7 +229,7 @@ if __name__ == "__main__":
     import argparse
     import os
 
-    print("   PTZ controller: started separately via Task Scheduler")
+    print("   PTZ controller: launch run/joystick.bat (visible window)")
 
     parser = argparse.ArgumentParser(description="ISDA Live Stream Tools")
     parser.add_argument(

@@ -9,3 +9,15 @@ config.yaml
 
 # Backup of old .git (temporary)
 .git-old/
+
+# Runtime artifacts on the livestream machine
+run/*.vbs
+run/start-app.bat
+run/start-ptz.bat
+run/isda-ptz-state.json
+
+# Scratch files
+fix_ptz.py
+test_cfg.py
+test_write.txt
+logs/
