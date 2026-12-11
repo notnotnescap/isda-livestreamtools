@@ -62,8 +62,12 @@ class _XInputBackend:
         self._buttons: dict[int, bool] = {}
         self._short_presses: list[str] = []
         self._long_presses: list[str] = []
+        self._short_hats: list[str] = []
+        self._long_hats: list[str] = []
         self._down_times: dict[int, float] = {}
         self._prev_buttons: int = 0
+        self._prev_hat: tuple[int, int] = (0, 0)
+        self._hat_down_time: float = 0.0
         self._raw_events: list[str] = []
         self._xinput = None
         import ctypes
@@ -139,10 +143,16 @@ class _XInputBackend:
         self._process_events()
         short_presses, self._short_presses = self._short_presses, []
         long_presses, self._long_presses = self._long_presses, []
+        short_hats, self._short_hats = self._short_hats, []
+        long_hats, self._long_hats = self._long_hats, []
         raw_events, self._raw_events = self._raw_events, []
 
         if not self.connected:
-            return GamepadState(connected=False)
+            return GamepadState(
+                connected=False,
+                short_hats=short_hats,
+                long_hats=long_hats,
+            )
 
         axes: dict[str, float] = {}
         for name, idx in config.CONTROLS["axes"].items():
@@ -159,6 +169,8 @@ class _XInputBackend:
             buttons=buttons,
             short_presses=short_presses,
             long_presses=long_presses,
+            short_hats=short_hats,
+            long_hats=long_hats,
             raw_events=raw_events,
         )
 
@@ -227,6 +239,32 @@ class _XInputBackend:
                         self._short_presses.append(name)
 
         self._prev_buttons = buttons
+
+        # --- D-pad / hat processing ---
+        # D-pad state is reported in bits 0-3 of wButtons:
+        #   0x0001 = UP,  0x0002 = DOWN
+        #   0x0004 = LEFT, 0x0008 = RIGHT
+        dpad_x = 0
+        if buttons & 0x0004:
+            dpad_x = -1
+        elif buttons & 0x0008:
+            dpad_x = 1
+        dpad_y = 0
+        if buttons & 0x0001:
+            dpad_y = 1
+        elif buttons & 0x0002:
+            dpad_y = -1
+        new_hat = (dpad_x, dpad_y)
+        if new_hat != self._prev_hat:
+            now = time.time()
+            if new_hat != (0, 0):
+                for name, pos in config.CONTROLS.get("hats", {}).items():
+                    if tuple(pos) == new_hat:
+                        self._short_hats.append(name)
+                        self._hat_down_time = now
+                        pos_label = "(" + ", ".join(str(v) for v in pos) + ")"
+                        self._raw_events.append(f"Hat 0 = {pos_label} ({name})")
+            self._prev_hat = new_hat
 
     def get_axis(self, name: str) -> float:
         for cfg_name, idx in config.CONTROLS["axes"].items():
@@ -416,7 +454,13 @@ class _PygameBackend:
                 self._raw_events.append(f"{label} = {event.value:.3f}")
 
             elif event.type == pygame.JOYHATMOTION:
-                self._raw_events.append(f"Hat {event.hat} = {event.value}")
+                hat_value = event.value  # tuple (x, y), each ∈ {-1, 0, 1}
+                pos = f"({hat_value[0]}, {hat_value[1]})"
+                self._raw_events.append(f"Hat {event.hat} = {pos}")
+                for name, cfg_pos in config.CONTROLS.get("hats", {}).items():
+                    if tuple(cfg_pos) == hat_value:
+                        self._short_hats.append(name)
+                        break
 
 
 # ---------------------------------------------------------------------------
@@ -439,8 +483,8 @@ class _InputsBackend:
             "ABS_RY": 3,  # right stick Y
             "ABS_Z": 4,  # left trigger
             "ABS_RZ": 5,  # right trigger
-            "ABS_HAT0X": 6,  # D-pad X
-            "ABS_HAT0Y": 7,  # D-pad Y
+        # NOTE: ABS_HAT0X / ABS_HAT0Y are handled separately below
+        # under "HAT / D-pad", not here as axes.
         }
         # Map inputs event codes → button indices (XInput convention)
         self._INPUTS_BUTTONS: dict[str, int] = {
@@ -461,8 +505,13 @@ class _InputsBackend:
         self._button_values: dict[int, bool] = {}
         self._short_presses: list[str] = []
         self._long_presses: list[str] = []
+        self._short_hats: list[str] = []
+        self._long_hats: list[str] = []
         self._raw_events: list[str] = []
         self._down_times: dict[int, float] = {}
+        self._hat_x: int = 0
+        self._hat_y: int = 0
+        self._prev_hat: tuple[int, int] = (0, 0)
 
     def connect(self) -> bool:
         try:
@@ -496,6 +545,8 @@ class _InputsBackend:
         self._process_events()
         short_presses, self._short_presses = self._short_presses, []
         long_presses, self._long_presses = self._long_presses, []
+        short_hats, self._short_hats = self._short_hats, []
+        long_hats, self._long_hats = self._long_hats, []
         raw_events, self._raw_events = self._raw_events, []
 
         if not self.connected:
@@ -503,6 +554,8 @@ class _InputsBackend:
                 connected=False,
                 short_presses=short_presses,
                 long_presses=long_presses,
+                short_hats=short_hats,
+                long_hats=long_hats,
             )
 
         # Build axis dict from config names
@@ -522,6 +575,8 @@ class _InputsBackend:
             buttons=buttons,
             short_presses=short_presses,
             long_presses=long_presses,
+            short_hats=short_hats,
+            long_hats=long_hats,
             raw_events=raw_events,
         )
 
@@ -579,8 +634,25 @@ class _InputsBackend:
                 continue
 
             # HAT / D-pad
-            if ev.code.startswith("ABS_HAT"):
+            if ev.code == "ABS_HAT0X":
+                self._hat_x = ev.state
+                self._raw_events.append(f"Hat 0 X = {ev.state}")
+            elif ev.code == "ABS_HAT0Y":
+                self._hat_y = ev.state
+                self._raw_events.append(f"Hat 0 Y = {ev.state}")
+            elif ev.code.startswith("ABS_HAT"):
                 self._raw_events.append(f"Hat {ev.code} = {ev.state}")
+
+        # Check for hat position change after processing all events
+        new_hat = (self._hat_x, self._hat_y)
+        if new_hat != self._prev_hat:
+            if new_hat != (0, 0):
+                for name, pos in config.CONTROLS.get("hats", {}).items():
+                    if tuple(pos) == new_hat:
+                        self._short_hats.append(name)
+                        pos_label = "(" + ", ".join(str(v) for v in pos) + ")"
+                        self._raw_events.append(f"Hat 0 = {pos_label} ({name})")
+            self._prev_hat = new_hat
 
     def get_axis(self, name: str) -> float:
         for cfg_name, idx in config.CONTROLS["axes"].items():
