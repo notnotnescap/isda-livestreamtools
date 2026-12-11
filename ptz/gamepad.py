@@ -18,6 +18,28 @@ import pygame
 
 from . import config
 
+
+# ---------------------------------------------------------------------------
+# Reverse lookups: config stores NAME → INDEX for buttons/axes/hats, but the
+# backends receive raw indices and need to go INDEX → NAME.
+# ---------------------------------------------------------------------------
+
+
+def _button_name(index: int) -> str:
+    """Reverse-lookup: button index → configured name (or "" if unknown)."""
+    for name, idx in config.CONTROLS["buttons"].items():
+        if idx == index:
+            return name
+    return ""
+
+
+def _hold_name(index: int) -> str:
+    """Reverse-lookup: hold-button index → configured name."""
+    for name, idx in config.CONTROLS.get("buttons_hold", {}).items():
+        if idx == index:
+            return name
+    return ""
+
 # ---------------------------------------------------------------------------
 # State snapshot
 # ---------------------------------------------------------------------------
@@ -232,7 +254,7 @@ class _XInputBackend:
                 self._raw_events.append(f"Btn {btn_idx} up")
                 if btn_idx in self._down_times:
                     duration = now - self._down_times.pop(btn_idx)
-                    name = config.CONTROLS["buttons"].get(btn_idx, "")
+                    name = _button_name(btn_idx)
                     if name and duration > config.LONG_PRESS_TIME:
                         self._long_presses.append(name)
                     elif name:
@@ -431,14 +453,14 @@ class _PygameBackend:
             if event.type == pygame.JOYBUTTONDOWN:
                 idx = event.button
                 self._down_times[idx] = time.time()
-                name = config.CONTROLS["buttons"].get(str(idx)) or config.CONTROLS["buttons"].get(idx)
-                label = f"Btn {idx}" if name is None else f"Btn {idx} ({name})"
+                name = _button_name(idx)
+                label = f"Btn {idx}" if not name else f"Btn {idx} ({name})"
                 self._raw_events.append(label + " ↓")
 
             elif event.type == pygame.JOYBUTTONUP:
                 idx = event.button
-                name = config.CONTROLS["buttons"].get(str(idx)) or config.CONTROLS["buttons"].get(idx)
-                label = f"Btn {idx}" if name is None else f"Btn {idx} ({name})"
+                name = _button_name(idx)
+                label = f"Btn {idx}" if not name else f"Btn {idx} ({name})"
                 self._raw_events.append(label + " ↑")
                 if idx in self._down_times:
                     duration = time.time() - self._down_times.pop(idx)
@@ -617,12 +639,12 @@ class _InputsBackend:
                 if pressed:
                     self._down_times[btn_idx] = time.time()
                     self._button_values[btn_idx] = True
-                    name = config.CONTROLS["buttons"].get(btn_idx, "")
+                    name = _button_name(btn_idx)
                     label = f"Btn {btn_idx}" if not name else f"Btn {btn_idx} ({name})"
                     self._raw_events.append(label + " ↓")
                 else:
                     self._button_values[btn_idx] = False
-                    name = config.CONTROLS["buttons"].get(btn_idx, "")
+                    name = _button_name(btn_idx)
                     label = f"Btn {btn_idx}" if not name else f"Btn {btn_idx} ({name})"
                     self._raw_events.append(label + " ↑")
                     if btn_idx in self._down_times:
