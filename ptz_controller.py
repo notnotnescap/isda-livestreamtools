@@ -38,6 +38,9 @@ from ptz.state import PTZStatus, write_status
 
 def _send_osee(hex_packet: str):
     """Send a raw transition command to the OSEE GoStream Deck."""
+    if not hex_packet:
+        print("PTZ: OSEE packet is empty — configure osee_*_transition in config.yaml")
+        return
     try:
         with socket.create_connection(
             (config.OSEE_HOST, config.OSEE_PORT), timeout=1.0,

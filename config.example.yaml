@@ -17,6 +17,8 @@ ptz:
   # OSEE GoStream Deck (transitions)
   osee_host: "192.168.1.10"
   osee_port: 19010
+  # Hex packets for OSEE GoStream Deck transitions
+  # (set these in config.yaml — they work with the ISDA OSEE setup)
   osee_cut_transition: ""
   osee_auto_transition: ""
 
