@@ -10,7 +10,7 @@ import time
 import visca_over_ip
 from numpy import interp
 from visca_over_ip import Camera
-from visca_over_ip.exceptions import ViscaException
+from visca_over_ip.exceptions import NoQueryResponse, ViscaException
 
 from . import config
 
@@ -108,7 +108,7 @@ class PTZCamera:
         try:
             zoom_pos = self._cam.get_zoom_position()  # 0..16384
             return 1.0 - (0.8 * zoom_pos / 16384)
-        except ViscaException:
+        except (NoQueryResponse, ViscaException):
             return 1.0
 
 
