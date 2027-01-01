@@ -143,6 +143,7 @@ def reload_config():
 # Version & update
 # ---------------------------------------------------------------------------
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -165,12 +166,18 @@ def _git_head() -> str:
 
 
 def _git_remote_head() -> str | None:
-    """Return the origin/main commit hash, or None if unreachable."""
+    """Return the origin/main commit hash, or None if unreachable.
+
+    Returns None when the fetch fails (e.g. offline), so callers don't
+    mistake a stale local ref for the current remote version.
+    """
     try:
-        subprocess.run(
+        fetch = subprocess.run(
             ["git", "fetch", "origin", "--quiet"],
             capture_output=True, cwd=_REPO_ROOT, timeout=10,
         )
+        if fetch.returncode != 0:
+            return None
         return (
             subprocess.run(
                 ["git", "rev-parse", "--short", "origin/main"],
@@ -185,10 +192,52 @@ def _git_remote_head() -> str | None:
 def _git_pull() -> bool:
     """Pull latest code from origin/main. Returns True on success."""
     try:
-        subprocess.run(
+        result = subprocess.run(
             ["git", "pull", "--ff-only", "origin", "main"],
-            capture_output=True, cwd=_REPO_ROOT, timeout=30,
+            capture_output=True, text=True, cwd=_REPO_ROOT, timeout=30,
         )
+        return result.returncode == 0
+    except Exception:
+        return False
+
+
+def _restart_server() -> bool:
+    """Schedule a detached restart of this server after a short delay.
+
+    The freshly pulled code only takes effect once the process is restarted,
+    so on success the current process is killed and ``app.py`` is relaunched
+    from the repo root. Returns False if the restart could not be scheduled.
+    """
+    try:
+        python = sys.executable
+        script = Path(__file__).resolve()
+        repo = _REPO_ROOT
+        if os.name == "nt":
+            # Detached cmd: wait ~2s so the HTTP response flushes, kill this
+            # process tree, then relaunch app.py from the repo root.
+            cmd = (
+                f'ping -n 3 127.0.0.1 >nul & '
+                f'taskkill /F /T /PID {os.getpid()} >nul 2>&1 & '
+                f'cd /d "{repo}" & start "" /MIN "{python}" "{script}"'
+            )
+            subprocess.Popen(
+                ["cmd", "/c", cmd],
+                creationflags=(
+                    subprocess.CREATE_NEW_PROCESS_GROUP
+                    | subprocess.DETACHED_PROCESS
+                ),
+                close_fds=True,
+            )
+        else:
+            cmd = (
+                f'sleep 2; kill {os.getpid()} 2>/dev/null; '
+                f'cd "{repo}" && exec "{python}" "{script}"'
+            )
+            subprocess.Popen(
+                ["sh", "-c", cmd],
+                start_new_session=True,
+                close_fds=True,
+            )
         return True
     except Exception:
         return False
@@ -202,21 +251,27 @@ def api_version():
     return jsonify({
         "local": local,
         "remote": remote or "unknown",
-        "update_available": remote is not None and remote != local,
+        # Don't claim an update exists unless both versions are known
+        "update_available": (
+            remote is not None and local != "unknown" and remote != local
+        ),
     })
 
 
 @app.route("/api/update", methods=["POST"])
 def api_update():
-    """Pull latest code from GitHub. Returns new version info."""
+    """Pull latest code from GitHub, then restart the server to apply it."""
     old = _git_head()
     ok = _git_pull()
     new = _git_head()
+    updated = ok and old != new
+    restarting = _restart_server() if updated else False
     return jsonify({
         "status": "ok" if ok else "error",
         "old_version": old,
         "new_version": new,
-        "updated": old != new,
+        "updated": updated,
+        "restarting": restarting,
     })
 
 
