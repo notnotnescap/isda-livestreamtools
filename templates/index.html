@@ -142,13 +142,6 @@
         </details>
     </section>
 
-    <!-- Update banner (update available / post-update confirmation) -->
-    <div id="update-banner" class="hidden fixed top-0 left-0 right-0 z-50 items-center justify-center gap-3 px-4 py-2 text-xs border-b" style="background:#1e2030;">
-        <span id="update-banner-text" class="text-gray-200"></span>
-        <button id="update-banner-btn" class="green text-xs px-3 py-0.5 rounded">Update</button>
-        <button id="update-banner-dismiss" class="darker text-xs px-2 py-0.5 rounded">Dismiss</button>
-    </div>
-
     <section class="debug">
         <details>
             <summary>Advanced</summary>
@@ -171,6 +164,14 @@
                 <div class="flex gap-2 mt-1">
                     <button id="check-update-btn" class="text-xs px-2 py-0.5 rounded border border-gray-500 text-gray-300 hover:bg-gray-700">Check for updates</button>
                     <button id="apply-update-btn" class="text-xs px-2 py-0.5 rounded border border-green-600 text-green-400 hover:bg-green-900" disabled>Update &amp; Restart</button>
+                </div>
+            </div>
+            <!-- Update notice (shown inline when an update is available) -->
+            <div id="update-notice" class="hidden border border-gray-600 rounded p-2 mt-2 text-xs space-y-1.5">
+                <div id="update-notice-text" class="text-gray-200"></div>
+                <div class="flex gap-2">
+                    <button id="update-notice-btn" class="green text-xs px-3 py-0.5 rounded">Update &amp; Restart</button>
+                    <button id="update-notice-dismiss" class="darker text-xs px-2 py-0.5 rounded">Dismiss</button>
                 </div>
             </div>
         </details>
@@ -202,29 +203,19 @@
         const statusEl = document.getElementById('version-status');
         const checkBtn = document.getElementById('check-update-btn');
         const applyBtn = document.getElementById('apply-update-btn');
-        const banner = document.getElementById('update-banner');
-        const bannerText = document.getElementById('update-banner-text');
-        const bannerBtn = document.getElementById('update-banner-btn');
-        const bannerDismiss = document.getElementById('update-banner-dismiss');
+        const notice = document.getElementById('update-notice');
+        const noticeText = document.getElementById('update-notice-text');
+        const noticeBtn = document.getElementById('update-notice-btn');
+        const noticeDismiss = document.getElementById('update-notice-dismiss');
 
-        function showBanner(msg, mode) {
-          bannerText.textContent = msg;
-          banner.classList.remove('hidden');
-          banner.classList.add('flex');
-          if (mode === 'update') {
-            banner.style.borderColor = '#ca8a04';  // yellow
-            bannerBtn.classList.remove('hidden');
-            bannerDismiss.classList.remove('hidden');
-          } else if (mode === 'updated') {
-            banner.style.borderColor = '#22c55e';  // green
-            bannerBtn.classList.add('hidden');
-            bannerDismiss.classList.remove('hidden');
-          }
+        function showNotice(msg, showUpdateBtn) {
+          noticeText.textContent = msg;
+          notice.classList.remove('hidden');
+          noticeBtn.style.display = showUpdateBtn ? '' : 'none';
         }
 
-        function hideBanner() {
-          banner.classList.add('hidden');
-          banner.classList.remove('flex');
+        function hideNotice() {
+          notice.classList.add('hidden');
           // Remember dismissed version so it doesn't re-appear
           const remote = remoteEl.textContent;
           if (remote && remote !== '\u2014') {
@@ -264,35 +255,35 @@
 
         // Apply the update.
         async function applyUpdate() {
-          bannerBtn.disabled = true;
-          bannerBtn.textContent = 'Updating...';
+          noticeBtn.disabled = true;
+          noticeBtn.textContent = 'Updating...';
           try {
             const res = await fetch('/api/update', { method: 'POST' });
             const data = await res.json();
             if (data.status === 'error') {
-              showBanner('Update failed: ' + (data.detail || 'unknown error'), 'update');
-              bannerBtn.disabled = false;
-              bannerBtn.textContent = 'Retry';
+              showNotice('Update failed: ' + (data.detail || 'unknown error'), true);
+              noticeBtn.disabled = false;
+              noticeBtn.textContent = 'Retry';
             } else if (data.updated) {
               if (data.restarting) {
-                showBanner('Updated to ' + data.new_version + ' \u2014 restarting...', 'updated');
+                showNotice('Updated to ' + data.new_version + ' \u2014 restarting...', false);
                 const back = await waitForServer();
                 if (back) {
                   location.reload();
                 } else {
-                  showBanner('Updated to ' + data.new_version + ' \u2014 restart manually (run/restart-flask.bat)', 'updated');
+                  showNotice('Updated to ' + data.new_version + ' \u2014 restart manually (run/restart-flask.bat)', false);
                 }
               } else {
-                showBanner('Updated to ' + data.new_version + ' \u2014 restart manually (run/restart-flask.bat)', 'updated');
+                showNotice('Updated to ' + data.new_version + ' \u2014 restart manually (run/restart-flask.bat)', false);
               }
             } else {
-              showBanner('Already up to date (' + data.new_version + ')', 'updated');
-              setTimeout(hideBanner, 3000);
+              showNotice('Already up to date (' + data.new_version + ')', false);
+              setTimeout(hideNotice, 3000);
             }
           } catch {
-            showBanner('Update failed \u2014 server unreachable', 'update');
-            bannerBtn.disabled = false;
-            bannerBtn.textContent = 'Retry';
+            showNotice('Update failed \u2014 server unreachable', true);
+            noticeBtn.disabled = false;
+            noticeBtn.textContent = 'Retry';
           }
         }
 
@@ -300,10 +291,7 @@
           try {
             const data = await checkVersion();
             if (data.update_available) {
-              showBanner(
-                'Update available: ' + data.local + ' \u2192 ' + data.remote,
-                'update'
-              );
+              showNotice('Update available: ' + data.local + ' \u2192 ' + data.remote, true);
             }
           } catch {
             statusEl.textContent = 'Update check failed';
@@ -311,8 +299,8 @@
           }
         });
 
-        bannerBtn.addEventListener('click', applyUpdate);
-        bannerDismiss.addEventListener('click', hideBanner);
+        noticeBtn.addEventListener('click', applyUpdate);
+        noticeDismiss.addEventListener('click', hideNotice);
         applyBtn.addEventListener('click', applyUpdate);
 
         // On page load: check for updates automatically
@@ -330,16 +318,13 @@
           const curVer = localEl.textContent;
           const prevVer = localStorage.getItem('isda-version');
           if (prevVer && prevVer !== curVer && curVer !== '\u2014' && curVer !== 'unknown') {
-            showBanner('ISDA Live Stream Tools updated: ' + prevVer + ' \u2192 ' + curVer, 'updated');
+            showNotice('ISDA Live Stream Tools updated: ' + prevVer + ' \u2192 ' + curVer, false);
           }
           localStorage.setItem('isda-version', curVer);
 
-          // Show banner if an update is available (unless previously dismissed for this version)
+          // Show notice if an update is available (unless previously dismissed for this version)
           if (data.update_available && localStorage.getItem('isda-update-dismissed') !== data.remote) {
-            showBanner(
-              'Update available: ' + data.local + ' \u2192 ' + data.remote,
-              'update'
-            );
+            showNotice('Update available: ' + data.local + ' \u2192 ' + data.remote, true);
           }
         })();
       });
