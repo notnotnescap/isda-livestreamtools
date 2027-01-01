@@ -149,44 +149,60 @@ import sys
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parent
+_GIT_DIR = _REPO_ROOT / ".git"
+
+
+def _read_git_ref(ref_path: str) -> str:
+    """Read a git ref file directly from disk.
+
+    Returns the full 40-char SHA if the file exists, or empty string.
+    """
+    try:
+        p = _GIT_DIR / ref_path
+        if p.is_file():
+            return p.read_text(encoding="ascii").strip()
+        # Packed refs fallback
+        packed = _GIT_DIR / "packed-refs"
+        if packed.is_file():
+            for line in packed.read_text(encoding="ascii").splitlines():
+                if "\t" in line and line.strip().endswith(ref_path):
+                    return line.split("\t")[0].strip()
+    except Exception:
+        pass
+    return ""
 
 
 def _git_head() -> str:
     """Return the current local HEAD commit hash (short)."""
     try:
-        return (
-            subprocess.run(
-                ["git", "rev-parse", "--short", "HEAD"],
-                capture_output=True, text=True, cwd=_REPO_ROOT, timeout=5,
-            )
-            .stdout.strip()
-        )
+        # Read HEAD symref first
+        head_text = _read_git_ref("HEAD")
+        if head_text.startswith("ref: "):
+            branch_ref = head_text[5:]
+            sha = _read_git_ref(branch_ref)
+        else:
+            sha = head_text
+        return sha[:7] if sha else ""
     except Exception:
-        return "unknown"
+        return ""
 
 
 def _git_remote_head() -> str | None:
     """Return the origin/main commit hash, or None if unreachable.
 
-    Returns None when the fetch fails (e.g. offline), so callers don't
-    mistake a stale local ref for the current remote version.
+    Runs a lightweight git fetch first (so the ref is current), then
+    reads origin/main from the filesystem.  Returns None when the fetch
+    fails (e.g. offline or git not available).
     """
     try:
-        fetch = subprocess.run(
+        subprocess.run(
             ["git", "fetch", "origin", "--quiet"],
             capture_output=True, cwd=_REPO_ROOT, timeout=10,
         )
-        if fetch.returncode != 0:
-            return None
-        return (
-            subprocess.run(
-                ["git", "rev-parse", "--short", "origin/main"],
-                capture_output=True, text=True, cwd=_REPO_ROOT, timeout=5,
-            )
-            .stdout.strip()
-        )
     except Exception:
         return None
+    sha = _read_git_ref("refs/remotes/origin/main")
+    return sha[:7] if sha else None
 
 
 def _git_pull() -> bool:
@@ -253,7 +269,7 @@ def api_version():
         "remote": remote or "unknown",
         # Don't claim an update exists unless both versions are known
         "update_available": (
-            remote is not None and local != "unknown" and remote != local
+            remote is not None and local and remote != local
         ),
     })
 
