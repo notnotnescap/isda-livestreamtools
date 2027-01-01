@@ -142,25 +142,11 @@
         </details>
     </section>
 
-    <!-- Update confirmation banner (shown after an update was applied) -->
-    <div id="update-banner" style="display:none; position:fixed; top:0; left:0; right:0; z-index:999; background:#1e3a5f; color:#fff; text-align:center; padding:8px 16px; font-size:13px; border-bottom:2px solid #3b82f6;">
-        <span id="update-banner-text"></span>
-        <button onclick="this.parentElement.style.display='none'" style="margin-left:12px; background:#3b82f6; border:none; color:#fff; padding:2px 10px; border-radius:4px; cursor:pointer;">Dismiss</button>
-    </div>
-
-    <!-- Update popup -->
-    <div id="update-modal" class="hidden fixed inset-0 z-1000 items-center justify-center bg-black/60">
-        <div class="bg-[#1e2030] border border-gray-600 rounded-lg shadow-xl max-w-sm w-full mx-4 p-4">
-            <h2 class="text-base font-bold text-yellow-400 mb-1">New update found on GitHub</h2>
-            <p class="text-xs text-gray-300 mb-3">
-                Version <span id="update-modal-local" class="font-mono text-gray-200">—</span>
-                → <span id="update-modal-remote" class="font-mono text-gray-200">—</span> is available.
-            </p>
-            <div class="flex gap-2 justify-end">
-                <button id="update-dismiss-btn" class="darker">Dismiss</button>
-                <button id="update-apply-btn" class="green">Update</button>
-            </div>
-        </div>
+    <!-- Update banner (update available / post-update confirmation) -->
+    <div id="update-banner" class="hidden fixed top-0 left-0 right-0 z-50 items-center justify-center gap-3 px-4 py-2 text-xs border-b" style="background:#1e2030;">
+        <span id="update-banner-text" class="text-gray-200"></span>
+        <button id="update-banner-btn" class="green text-xs px-3 py-0.5 rounded">Update</button>
+        <button id="update-banner-dismiss" class="darker text-xs px-2 py-0.5 rounded">Dismiss</button>
     </div>
 
     <section class="debug">
@@ -218,11 +204,33 @@
         const applyBtn = document.getElementById('apply-update-btn');
         const banner = document.getElementById('update-banner');
         const bannerText = document.getElementById('update-banner-text');
-        const modal = document.getElementById('update-modal');
-        const modalLocal = document.getElementById('update-modal-local');
-        const modalRemote = document.getElementById('update-modal-remote');
-        const modalApplyBtn = document.getElementById('update-apply-btn');
-        const modalDismissBtn = document.getElementById('update-dismiss-btn');
+        const bannerBtn = document.getElementById('update-banner-btn');
+        const bannerDismiss = document.getElementById('update-banner-dismiss');
+
+        function showBanner(msg, mode) {
+          bannerText.textContent = msg;
+          banner.classList.remove('hidden');
+          banner.classList.add('flex');
+          if (mode === 'update') {
+            banner.style.borderColor = '#ca8a04';  // yellow
+            bannerBtn.classList.remove('hidden');
+            bannerDismiss.classList.remove('hidden');
+          } else if (mode === 'updated') {
+            banner.style.borderColor = '#22c55e';  // green
+            bannerBtn.classList.add('hidden');
+            bannerDismiss.classList.remove('hidden');
+          }
+        }
+
+        function hideBanner() {
+          banner.classList.add('hidden');
+          banner.classList.remove('flex');
+          // Remember dismissed version so it doesn't re-appear
+          const remote = remoteEl.textContent;
+          if (remote && remote !== '\u2014') {
+            localStorage.setItem('isda-update-dismissed', remote);
+          }
+        }
 
         async function checkVersion() {
           const res = await fetch('/api/version');
@@ -242,23 +250,6 @@
           return data;
         }
 
-        function showUpdateModal(data) {
-          modalLocal.textContent = data.local;
-          modalRemote.textContent = data.remote;
-          modal.classList.remove('hidden');
-          modal.classList.add('flex');
-        }
-
-        function hideUpdateModal() {
-          modal.classList.remove('flex');
-          modal.classList.add('hidden');
-          // Don't re-popup for this version until a newer one appears
-          const remote = modalRemote.textContent;
-          if (remote && remote !== '\u2014') {
-            localStorage.setItem('isda-update-dismissed', remote);
-          }
-        }
-
         // Wait for the server to come back after a restart (up to ~30s).
         async function waitForServer() {
           for (let i = 0; i < 30; i++) {
@@ -271,56 +262,58 @@
           return false;
         }
 
-        // Apply the update. `btn` is the button that triggered it.
-        async function applyUpdate(btn) {
-          const originalLabel = btn.textContent;
-          btn.disabled = true;
-          btn.textContent = 'Updating...';
+        // Apply the update.
+        async function applyUpdate() {
+          bannerBtn.disabled = true;
+          bannerBtn.textContent = 'Updating...';
           try {
             const res = await fetch('/api/update', { method: 'POST' });
             const data = await res.json();
             if (data.status === 'error') {
-              btn.textContent = 'Update failed';
-              setTimeout(() => { btn.textContent = originalLabel; btn.disabled = false; }, 2000);
+              showBanner('Update failed: ' + (data.detail || 'unknown error'), 'update');
+              bannerBtn.disabled = false;
+              bannerBtn.textContent = 'Retry';
             } else if (data.updated) {
               if (data.restarting) {
-                btn.textContent = 'Updated — restarting...';
+                showBanner('Updated to ' + data.new_version + ' \u2014 restarting...', 'updated');
                 const back = await waitForServer();
                 if (back) {
                   location.reload();
                 } else {
-                  btn.textContent = 'Restart manually (run/restart-flask.bat)';
-                  btn.disabled = false;
+                  showBanner('Updated to ' + data.new_version + ' \u2014 restart manually (run/restart-flask.bat)', 'updated');
                 }
               } else {
-                btn.textContent = 'Updated — restart manually (run/restart-flask.bat)';
-                btn.disabled = false;
+                showBanner('Updated to ' + data.new_version + ' \u2014 restart manually (run/restart-flask.bat)', 'updated');
               }
             } else {
-              btn.textContent = 'Already up to date';
-              setTimeout(() => { btn.textContent = originalLabel; btn.disabled = false; }, 2000);
+              showBanner('Already up to date (' + data.new_version + ')', 'updated');
+              setTimeout(hideBanner, 3000);
             }
           } catch {
-            btn.textContent = 'Update failed';
-            setTimeout(() => { btn.textContent = originalLabel; btn.disabled = false; }, 2000);
+            showBanner('Update failed \u2014 server unreachable', 'update');
+            bannerBtn.disabled = false;
+            bannerBtn.textContent = 'Retry';
           }
         }
 
         checkBtn.addEventListener('click', async () => {
           try {
             const data = await checkVersion();
-            if (data.update_available) showUpdateModal(data);
+            if (data.update_available) {
+              showBanner(
+                'Update available: ' + data.local + ' \u2192 ' + data.remote,
+                'update'
+              );
+            }
           } catch {
             statusEl.textContent = 'Update check failed';
             statusEl.className = 'text-red-400';
           }
         });
 
-        modalApplyBtn.addEventListener('click', () => applyUpdate(modalApplyBtn));
-        modalDismissBtn.addEventListener('click', hideUpdateModal);
-        modal.addEventListener('click', (e) => { if (e.target === modal) hideUpdateModal(); });
-        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideUpdateModal(); });
-        applyBtn.addEventListener('click', () => applyUpdate(applyBtn));
+        bannerBtn.addEventListener('click', applyUpdate);
+        bannerDismiss.addEventListener('click', hideBanner);
+        applyBtn.addEventListener('click', applyUpdate);
 
         // On page load: check for updates automatically
         (async () => {
@@ -337,14 +330,16 @@
           const curVer = localEl.textContent;
           const prevVer = localStorage.getItem('isda-version');
           if (prevVer && prevVer !== curVer && curVer !== '\u2014' && curVer !== 'unknown') {
-            bannerText.textContent = 'ISDA Live Stream Tools updated: ' + prevVer + ' \u2192 ' + curVer;
-            banner.style.display = 'block';
+            showBanner('ISDA Live Stream Tools updated: ' + prevVer + ' \u2192 ' + curVer, 'updated');
           }
           localStorage.setItem('isda-version', curVer);
 
-          // Pop up automatically when a new version is available
+          // Show banner if an update is available (unless previously dismissed for this version)
           if (data.update_available && localStorage.getItem('isda-update-dismissed') !== data.remote) {
-            showUpdateModal(data);
+            showBanner(
+              'Update available: ' + data.local + ' \u2192 ' + data.remote,
+              'update'
+            );
           }
         })();
       });
