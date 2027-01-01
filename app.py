@@ -208,9 +208,9 @@ def _git_remote_head() -> str | None:
 def _git_pull() -> bool:
     """Pull latest code from origin/main. Returns True on success.
 
-    Uses git fetch (which works from the scheduled-task context) then
-    writes the fetched SHA directly to the local branch ref, avoiding
-    a second subprocess call (git merge) that can fail in restricted
+    Uses git fetch (network, works from scheduled-task context) then
+    git reset --hard FETCH_HEAD (local-only) to update the working
+    tree.  Avoids git pull / git merge which can hang in restricted
     environments.
     """
     try:
@@ -220,17 +220,11 @@ def _git_pull() -> bool:
         )
         if fetch.returncode != 0:
             return False
-        # Parse the SHA from FETCH_HEAD …
-        fetch_head = _GIT_DIR / "FETCH_HEAD"
-        if not fetch_head.is_file():
-            return False
-        sha = fetch_head.read_text(encoding="ascii").split("\t")[0].strip()
-        if not sha:
-            return False
-        # … and write it directly to the local branch ref.
-        branch_ref = _GIT_DIR / "refs" / "heads" / "main"
-        branch_ref.write_text(sha + "\n", encoding="ascii")
-        return True
+        reset = subprocess.run(
+            ["git", "reset", "--hard", "FETCH_HEAD"],
+            capture_output=True, cwd=_REPO_ROOT, timeout=15,
+        )
+        return reset.returncode == 0
     except Exception:
         return False
 
