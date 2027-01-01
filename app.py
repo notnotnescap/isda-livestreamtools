@@ -208,11 +208,19 @@ def _git_remote_head() -> str | None:
 def _git_pull() -> bool:
     """Pull latest code from origin/main. Returns True on success."""
     try:
-        result = subprocess.run(
-            ["git", "pull", "--ff-only", "origin", "main"],
-            capture_output=True, text=True, cwd=_REPO_ROOT, timeout=30,
+        # Fetch (this works from the scheduled-task context) …
+        fetch = subprocess.run(
+            ["git", "fetch", "origin", "main"],
+            capture_output=True, cwd=_REPO_ROOT, timeout=15,
         )
-        return result.returncode == 0
+        if fetch.returncode != 0:
+            return False
+        # … then fast-forward the local branch.
+        merge = subprocess.run(
+            ["git", "merge", "--ff-only", "FETCH_HEAD"],
+            capture_output=True, cwd=_REPO_ROOT, timeout=15,
+        )
+        return merge.returncode == 0
     except Exception:
         return False
 
