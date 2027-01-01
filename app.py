@@ -205,28 +205,28 @@ def _git_remote_head() -> str | None:
     return sha[:7] if sha else None
 
 
-def _git_pull() -> bool:
-    """Pull latest code from origin/main. Returns True on success.
+def _git_pull() -> tuple[bool, str]:
+    """Pull latest code from origin/main.
 
-    Uses git fetch (network, works from scheduled-task context) then
-    git reset --hard FETCH_HEAD (local-only) to update the working
-    tree.  Avoids git pull / git merge which can hang in restricted
-    environments.
+    Returns (success: bool, detail: str) so the caller can surface
+    error information instead of a generic "Update failed".
     """
     try:
         fetch = subprocess.run(
             ["git", "fetch", "origin", "main"],
-            capture_output=True, cwd=_REPO_ROOT, timeout=15,
+            capture_output=True, text=True, cwd=_REPO_ROOT, timeout=15,
         )
         if fetch.returncode != 0:
-            return False
+            return False, fetch.stderr.strip() or f"fetch rc={fetch.returncode}"
         reset = subprocess.run(
             ["git", "reset", "--hard", "FETCH_HEAD"],
-            capture_output=True, cwd=_REPO_ROOT, timeout=15,
+            capture_output=True, text=True, cwd=_REPO_ROOT, timeout=15,
         )
-        return reset.returncode == 0
-    except Exception:
-        return False
+        if reset.returncode != 0:
+            return False, reset.stderr.strip() or f"reset rc={reset.returncode}"
+        return True, reset.stdout.strip()
+    except Exception as e:
+        return False, f"{type(e).__name__}: {e}"
 
 
 def _restart_server() -> bool:
@@ -290,12 +290,13 @@ def api_version():
 def api_update():
     """Pull latest code from GitHub, then restart the server to apply it."""
     old = _git_head()
-    ok = _git_pull()
+    ok, detail = _git_pull()
     new = _git_head()
     updated = ok and old != new
     restarting = _restart_server() if updated else False
     return jsonify({
         "status": "ok" if ok else "error",
+        "detail": detail,
         "old_version": old,
         "new_version": new,
         "updated": updated,
